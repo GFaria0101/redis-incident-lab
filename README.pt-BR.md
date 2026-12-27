@@ -2,6 +2,8 @@
 
 [English](README.md) · **Português (Brasil)**
 
+[![Incident drills](https://github.com/GFaria0101/redis-incident-lab/actions/workflows/ci.yml/badge.svg)](https://github.com/GFaria0101/redis-incident-lab/actions/workflows/ci.yml)
+
 **O container está rodando. A API responde HTTP 202. Por que nenhum pedido é processado?**
 
 Um laboratório reproduzível de incidentes para um serviço fictício de pedidos. O Zabbix acompanha uma fila no Redis e o worker que a consome, detecta três falhas provocadas e envia cada alerta a um webhook. Tudo roda localmente com Docker. Sem código de empresa, dados de clientes ou serviços pagos.
@@ -30,7 +32,7 @@ flowchart LR
 
 ## Como executar
 
-**Requisitos:** Docker com Compose e Python 3. Testado no Windows. A primeira execução baixa as imagens.
+**Requisitos:** Docker com Compose e Python 3. Testado no Windows e no Linux. A primeira execução baixa as imagens.
 
 ```bash
 python lab.py up

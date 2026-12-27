@@ -22,7 +22,10 @@ The Redis stop is a clean shutdown. A sudden power loss is not tested; with the 
 
 ![Zabbix dashboard after the three incidents](dashboard.jpg)
 
+## Continuous integration
+
+GitHub Actions runs the tests and each incident on a new Linux installation. [This run](https://github.com/GFaria0101/redis-incident-lab/actions/runs/52184254214) passed all three.
+
 ## Not verified
 
-- The GitHub Actions workflow has not run yet.
-- The lab was tested on Windows only. It should also run on Linux and macOS, because it uses only Python and Docker Compose.
+- macOS has not been tested.

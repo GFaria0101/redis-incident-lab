@@ -2,6 +2,8 @@
 
 **English** · [Português (Brasil)](README.pt-BR.md)
 
+[![Incident drills](https://github.com/GFaria0101/redis-incident-lab/actions/workflows/ci.yml/badge.svg)](https://github.com/GFaria0101/redis-incident-lab/actions/workflows/ci.yml)
+
 **The container is running. The API answers HTTP 202. Why are no orders being processed?**
 
 A reproducible incident lab for a fictional order service. Zabbix watches a Redis queue and the worker behind it, detects three failures caused on purpose, and sends each alert to a webhook. Everything runs locally with Docker. No company code, customer data or paid services.
@@ -28,7 +30,7 @@ flowchart LR
 
 ## Run it
 
-**Requirements:** Docker with Compose, and Python 3. Tested on Windows. The first run downloads container images.
+**Requirements:** Docker with Compose, and Python 3. Tested on Windows and Linux. The first run downloads container images.
 
 ```bash
 python lab.py up
