@@ -100,7 +100,8 @@ class Lab:
         return self._zabbix
 
     def problems(self):
-        found = self.zabbix("problem.get", {"output": ["name"], "source": 0, "object": 0})
+        host = self.zabbix("host.get", {"filter": {"host": "orders-redis"}, "output": ["hostid"]})[0]["hostid"]
+        found = self.zabbix("problem.get", {"output": ["name"], "source": 0, "object": 0, "hostids": host})
         return sorted(p["name"] for p in found)
 
     def stats(self):
@@ -136,7 +137,11 @@ class Lab:
         spec = INCIDENTS[incident]
         expected = set(spec["alerts"])
         print(f"\n== {incident}")
-        wait_until("a healthy start", lambda: self.monitoring_is_fresh() and not self.problems())
+        try:
+            wait_until("a healthy start", lambda: self.monitoring_is_fresh() and not self.problems())
+        except SystemExit:
+            print("fresh data:", self.monitoring_is_fresh(), "| open problems:", self.problems())
+            raise
         before, since = self.stats(), time.time()
         report = {"incident": incident, "alerts": sorted(expected)}
         try:
