@@ -1,0 +1,115 @@
+name: redis-incident-lab
+
+# A stopped container disappears from Docker's DNS, and Docker then forwards the
+# lookup upstream, which can take seconds. These services only need internal
+# names, so an unreachable upstream makes the lookup fail at once.
+x-internal-dns: &internal-dns [127.0.0.1]
+
+x-app: &app
+  build: .
+  image: redis-incident-lab-app
+  init: true
+  dns: *internal-dns
+  restart: unless-stopped
+
+x-zabbix-db: &zabbix-db
+  DB_SERVER_HOST: zabbix-db
+  POSTGRES_USER: zabbix
+  POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run python lab.py up}
+  POSTGRES_DB: zabbix
+
+services:
+  redis:
+    image: redis:7.4-alpine
+    # noeviction: this Redis holds a queue, so refusing writes beats losing orders.
+    command: redis-server --maxmemory 64mb --maxmemory-policy noeviction --appendonly yes
+    volumes: [redis-data:/data]
+    restart: unless-stopped
+    healthcheck:
+      test: [CMD, redis-cli, ping]
+      interval: 3s
+      retries: 10
+
+  api:
+    <<: *app
+    command: python -m app.api
+    ports: ["127.0.0.1:${API_PORT:-8082}:8080"]
+    depends_on:
+      redis: {condition: service_healthy}
+
+  worker:
+    <<: *app
+    command: python -m app.worker
+    depends_on:
+      redis: {condition: service_healthy}
+
+  traffic:
+    <<: *app
+    command: python -m app.traffic
+    depends_on: [api]
+
+  alerts:
+    <<: *app
+    command: python -m app.alerts
+    ports: ["127.0.0.1:${ALERTS_PORT:-8083}:8080"]
+
+  leaker: # Started only by the memory-leak incident.
+    <<: *app
+    command: python -m app.leaker
+    profiles: [incident]
+    restart: "no"
+
+  zabbix-db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: zabbix
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run python lab.py up}
+      POSTGRES_DB: zabbix
+    volumes: [zabbix-db:/var/lib/postgresql/data]
+    restart: unless-stopped
+    healthcheck:
+      test: [CMD-SHELL, "pg_isready -U zabbix -d zabbix"]
+      interval: 3s
+      retries: 20
+
+  zabbix-server:
+    image: zabbix/zabbix-server-pgsql:alpine-7.0-latest
+    environment:
+      <<: *zabbix-db
+      ZBX_CACHEUPDATEFREQUENCY: 5
+    depends_on:
+      zabbix-db: {condition: service_healthy}
+    restart: unless-stopped
+
+  zabbix-web:
+    image: zabbix/zabbix-web-nginx-pgsql:alpine-7.0-latest
+    environment:
+      <<: *zabbix-db
+      ZBX_SERVER_HOST: zabbix-server
+      ZBX_SERVER_NAME: Redis Incident Lab
+      PHP_TZ: UTC
+    ports: ["127.0.0.1:${ZABBIX_PORT:-8081}:8080"]
+    depends_on:
+      zabbix-db: {condition: service_healthy}
+    restart: unless-stopped
+
+  zabbix-agent: # Agent 2 has a built-in Redis plugin.
+    image: zabbix/zabbix-agent2:alpine-7.0-latest
+    environment:
+      ZBX_SERVER_HOST: zabbix-server
+      ZBX_HOSTNAME: orders-redis
+    dns: *internal-dns
+    restart: unless-stopped
+
+  provision: # One-shot: python lab.py up runs it.
+    <<: *app
+    command: python -m zabbix.provision
+    profiles: [tools]
+    restart: "no"
+    environment:
+      ZABBIX_URL: http://zabbix-web:8080/api_jsonrpc.php
+      ZABBIX_ADMIN_PASSWORD: ${ZABBIX_ADMIN_PASSWORD:?run python lab.py up}
+
+volumes:
+  redis-data:
+  zabbix-db:

@@ -1,0 +1,12 @@
+# Isolated: docker compose -f compose.test.yaml run --build --rm tests
+name: redis-incident-lab-tests
+services:
+  redis:
+    image: redis:7.4-alpine
+    healthcheck: {test: [CMD, redis-cli, ping], interval: 1s, retries: 20}
+  tests:
+    build: .
+    volumes: ["./tests:/srv/tests:ro"]
+    command: python -m unittest discover -s tests -v
+    depends_on:
+      redis: {condition: service_healthy}

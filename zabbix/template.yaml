@@ -1,0 +1,293 @@
+zabbix_export:
+  version: '7.0'
+  template_groups:
+    - uuid: 78da65a0d11f4c928256e00c8510dd76
+      name: Redis Incident Lab
+  templates:
+    - uuid: 0f74922599234b8dbb12702d448cb5a8
+      template: Redis Incident Lab
+      name: Redis Incident Lab
+      description: 'Redis through Zabbix agent 2, plus the queue and worker behind it.'
+      groups:
+        - name: Redis Incident Lab
+      items:
+        - uuid: 79097b4e5ed24ee483627ac4f7b9dd6c
+          name: 'Redis: ping'
+          type: ZABBIX_ACTIVE
+          key: 'redis.ping["{$REDIS.URI}"]'
+          delay: '5s'
+          timeout: 10s
+          history: 1d
+          triggers:
+            - uuid: c8b81a75c03048eb9576194d965351c4
+              expression: 'max(/Redis Incident Lab/redis.ping["{$REDIS.URI}"],15s)=0'
+              recovery_mode: RECOVERY_EXPRESSION
+              recovery_expression: 'min(/Redis Incident Lab/redis.ping["{$REDIS.URI}"],10s)=1'
+              name: 'Redis is down'
+              priority: DISASTER
+              description: 'PING has failed for 15 seconds. New orders are refused; product reads still work without the cache.'
+            - uuid: 1882b0e2ed9544dcaf8ef73ac3c88fff
+              expression: 'nodata(/Redis Incident Lab/redis.ping["{$REDIS.URI}"],45s)=1'
+              name: 'Zabbix is not receiving Redis data'
+              priority: AVERAGE
+              description: 'Zabbix cannot tell whether Redis is up. Check the agent and its timeouts before trusting the other alerts.'
+        - uuid: f249279d3fb44c5fa6f3e6211e7ee779
+          name: 'Redis: info'
+          type: ZABBIX_ACTIVE
+          key: 'redis.info["{$REDIS.URI}"]'
+          delay: '5s'
+          timeout: 10s
+          history: 1h
+          trends: '0'
+          value_type: TEXT
+        - uuid: 1c093635f2784be783bacf603c2c28c5
+          name: 'Redis: memory used'
+          type: DEPENDENT
+          key: 'redis.memory.used'
+          delay: '0'
+          history: 1d
+          units: 'B'
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - '$.Memory.used_memory'
+              error_handler: DISCARD_VALUE
+          master_item:
+            key: 'redis.info["{$REDIS.URI}"]'
+        - uuid: 51730ae005cc4dddb6f10a893b82a949
+          name: 'Redis: memory limit'
+          type: DEPENDENT
+          key: 'redis.memory.max'
+          delay: '0'
+          history: 1d
+          units: 'B'
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - '$.Memory.maxmemory'
+              error_handler: DISCARD_VALUE
+          master_item:
+            key: 'redis.info["{$REDIS.URI}"]'
+        - uuid: 28ef0f9bb12e4f3c82ac3965041a05c6
+          name: 'Redis: memory used, %'
+          type: CALCULATED
+          key: 'redis.memory.pct'
+          delay: '5s'
+          history: 1d
+          value_type: FLOAT
+          units: '%'
+          params: 'last(//redis.memory.used)/last(//redis.memory.max)*100'
+          triggers:
+            - uuid: 0971d105dcca479c80eac3c500ec0d5b
+              expression: 'min(/Redis Incident Lab/redis.memory.pct,10s)>{$REDIS.MEM.HIGH}'
+              recovery_mode: RECOVERY_EXPRESSION
+              recovery_expression: 'max(/Redis Incident Lab/redis.memory.pct,10s)<{$REDIS.MEM.OK}'
+              name: 'Redis memory is almost full'
+              priority: WARNING
+              description: 'With noeviction, Redis refuses writes at 100%. Look for keys without a TTL.'
+        - uuid: 76b96c411c594040ab0fa9df26ebf5ed
+          name: 'Redis: connected clients'
+          type: DEPENDENT
+          key: 'redis.clients'
+          delay: '0'
+          history: 1d
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - '$.Clients.connected_clients'
+              error_handler: DISCARD_VALUE
+          master_item:
+            key: 'redis.info["{$REDIS.URI}"]'
+        - uuid: 2fcc7b3638914fceab320b4e6077121d
+          name: 'Redis: operations per second'
+          type: DEPENDENT
+          key: 'redis.ops'
+          delay: '0'
+          history: 1d
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - '$.Stats.instantaneous_ops_per_sec'
+              error_handler: DISCARD_VALUE
+          master_item:
+            key: 'redis.info["{$REDIS.URI}"]'
+        - uuid: 84b8a0bf8f174140865a598e89a589ea
+          name: 'API: stats'
+          type: HTTP_AGENT
+          key: 'api.stats'
+          delay: '5s'
+          timeout: 10s
+          history: 1h
+          trends: '0'
+          value_type: TEXT
+          url: '{$API.URL}/stats'
+        - uuid: 0a964098771e47b387555557a6c4de31
+          name: 'Orders: queue depth'
+          type: DEPENDENT
+          key: 'orders.queue.depth'
+          delay: '0'
+          history: 1d
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - '$.queue.depth'
+              error_handler: DISCARD_VALUE
+          master_item:
+            key: 'api.stats'
+          triggers:
+            - uuid: 45a49d0d777e4ea69c204236e9df6466
+              expression: 'min(/Redis Incident Lab/orders.queue.depth,10s)>{$QUEUE.HIGH}'
+              recovery_mode: RECOVERY_EXPRESSION
+              recovery_expression: 'max(/Redis Incident Lab/orders.queue.depth,10s)<{$QUEUE.OK}'
+              name: 'Order queue is growing'
+              priority: WARNING
+              description: 'Orders arrive faster than they are processed.'
+        - uuid: cc97bcea80bf4f70ae86c6006a575218
+          name: 'Worker: heartbeat age'
+          type: DEPENDENT
+          key: 'worker.heartbeat.age'
+          delay: '0'
+          history: 1d
+          units: 's'
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - '$.queue.heartbeat_age'
+              error_handler: DISCARD_VALUE
+          master_item:
+            key: 'api.stats'
+          triggers:
+            - uuid: 124a59325f7d41cb825c8145261f5bff
+              expression: 'min(/Redis Incident Lab/worker.heartbeat.age,10s)>{$WORKER.SILENCE}'
+              recovery_mode: RECOVERY_EXPRESSION
+              recovery_expression: 'max(/Redis Incident Lab/worker.heartbeat.age,10s)<{$WORKER.SILENCE}'
+              name: 'Worker stopped reporting'
+              priority: HIGH
+              description: 'The container can still be running. Suppressed while Redis is down or its memory is almost full, because those also block the worker.'
+              dependencies:
+                - name: 'Redis is down'
+                  expression: 'max(/Redis Incident Lab/redis.ping["{$REDIS.URI}"],15s)=0'
+                  recovery_expression: 'min(/Redis Incident Lab/redis.ping["{$REDIS.URI}"],10s)=1'
+                - name: 'Redis memory is almost full'
+                  expression: 'min(/Redis Incident Lab/redis.memory.pct,10s)>{$REDIS.MEM.HIGH}'
+                  recovery_expression: 'max(/Redis Incident Lab/redis.memory.pct,10s)<{$REDIS.MEM.OK}'
+        - uuid: 03673ba9b8644506b6b314756634328b
+          name: 'Orders: accepted per second'
+          type: DEPENDENT
+          key: 'orders.accepted'
+          delay: '0'
+          history: 1d
+          value_type: FLOAT
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - '$.api.accepted'
+              error_handler: DISCARD_VALUE
+            - type: CHANGE_PER_SECOND
+              parameters:
+                - ''
+          master_item:
+            key: 'api.stats'
+        - uuid: 7442564022b5458597de8d9975985f13
+          name: 'Orders: refused, memory full'
+          type: DEPENDENT
+          key: 'orders.refused.memory'
+          delay: '0'
+          history: 1d
+          value_type: FLOAT
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - '$.api.rejected_memory'
+              error_handler: DISCARD_VALUE
+            - type: CHANGE_PER_SECOND
+              parameters:
+                - ''
+          master_item:
+            key: 'api.stats'
+          triggers:
+            - uuid: 73690f61411848cd9771aa486826a6e2
+              expression: 'min(/Redis Incident Lab/orders.refused.memory,10s)>0'
+              recovery_mode: RECOVERY_EXPRESSION
+              recovery_expression: 'max(/Redis Incident Lab/orders.refused.memory,10s)=0'
+              name: 'Orders are refused because Redis memory is full'
+              priority: HIGH
+              description: 'The API is answering HTTP 507 to new orders.'
+        - uuid: b507436440774415b2a1d8bad0706ab0
+          name: 'Orders: refused, Redis unavailable'
+          type: DEPENDENT
+          key: 'orders.refused.unavailable'
+          delay: '0'
+          history: 1d
+          value_type: FLOAT
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - '$.api.rejected_unavailable'
+              error_handler: DISCARD_VALUE
+            - type: CHANGE_PER_SECOND
+              parameters:
+                - ''
+          master_item:
+            key: 'api.stats'
+          triggers:
+            - uuid: ea7cd7f72a3549bebbeeea2c5ca410ed
+              expression: 'min(/Redis Incident Lab/orders.refused.unavailable,45s)>0'
+              recovery_mode: RECOVERY_EXPRESSION
+              recovery_expression: 'max(/Redis Incident Lab/orders.refused.unavailable,10s)=0'
+              name: 'Orders are refused because Redis is unavailable'
+              priority: HIGH
+              description: 'Suppressed while "Redis is down" is open, because that is the cause.'
+              dependencies:
+                - name: 'Redis is down'
+                  expression: 'max(/Redis Incident Lab/redis.ping["{$REDIS.URI}"],15s)=0'
+                  recovery_expression: 'min(/Redis Incident Lab/redis.ping["{$REDIS.URI}"],10s)=1'
+        - uuid: 9beaa4526ecc468392c0f1ca2d8e6d3d
+          name: 'Cache: hits per second'
+          type: DEPENDENT
+          key: 'cache.hits'
+          delay: '0'
+          history: 1d
+          value_type: FLOAT
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - '$.api.cache_hits'
+              error_handler: DISCARD_VALUE
+            - type: CHANGE_PER_SECOND
+              parameters:
+                - ''
+          master_item:
+            key: 'api.stats'
+        - uuid: c20cb4adcff64353bcd325b0c971731d
+          name: 'Cache: misses per second'
+          type: DEPENDENT
+          key: 'cache.misses'
+          delay: '0'
+          history: 1d
+          value_type: FLOAT
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - '$.api.cache_misses'
+              error_handler: DISCARD_VALUE
+            - type: CHANGE_PER_SECOND
+              parameters:
+                - ''
+          master_item:
+            key: 'api.stats'
+      macros:
+        - macro: '{$API.URL}'
+          value: 'http://api:8080'
+        - macro: '{$QUEUE.HIGH}'
+          value: '100'
+        - macro: '{$QUEUE.OK}'
+          value: '20'
+        - macro: '{$REDIS.MEM.HIGH}'
+          value: '85'
+        - macro: '{$REDIS.MEM.OK}'
+          value: '70'
+        - macro: '{$REDIS.URI}'
+          value: 'tcp://redis:6379'
+        - macro: '{$WORKER.SILENCE}'
+          value: '15'

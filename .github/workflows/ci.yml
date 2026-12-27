@@ -1,0 +1,26 @@
+name: Incident drills
+on:
+  push: {branches: [main]}
+  pull_request:
+  workflow_dispatch:
+permissions: {contents: read}
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose -f compose.test.yaml run --build --rm tests
+  drill:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        incident: [worker-hung, memory-leak, redis-down]
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 lab.py up
+      - run: python3 lab.py verify ${{ matrix.incident }}
+      - if: failure()
+        run: docker compose logs --tail 80
